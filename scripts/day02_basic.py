@@ -6,7 +6,7 @@ client = Anthropic()          # reads ANTHROPIC_API_KEY
 MODEL = "claude-haiku-5-5"    # confirm the current model name in the docs
 
 SYSTEM = "You are a careful financial analyst. Use only the text provided."
-#SYSTEM = """Answer only from the text in the user's message. If that text is missing or
+SYSTEM = """Answer only from the text in the user's message. If that text is missing or
 doesn't contain the answer, reply exactly: "The provided text does not say."
 Do not use outside knowledge."""
 def get_text(response):

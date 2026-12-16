@@ -70,3 +70,75 @@ uv add "onnxruntime<1.20" "bcrypt<5" chromadb
 - This only affects local development on an Intel Mac. Docker runs Linux, where the newest versions install normally, so the Phase 1 container will not need these pins.
 
 **Installed versions** (from `uv.lock`): torch ___, transformers ___, sentence-transformers ___, onnxruntime ___, bcrypt ___, chromadb ___.
+
+### day05:
+**Goal.** Turn raw filing text into a searchable collection stored on disk, so a question can
+retrieve the most relevant passages later.
+
+**What the script does**
+1. Reads each `data/filings/<company>_<year>.txt` file (Apple and Microsoft 10-K excerpts).
+   Company and year come from the file name.
+2. **Chunks** the text with plain Python: 800-character pieces that overlap by 150 characters,
+   so a sentence cut at a boundary still appears whole in a neighbouring chunk.
+3. Attaches **metadata** to each chunk: company, year, the nearest "Item ..." heading as a rough
+   section name, and the source file name.
+4. **Embeds** each chunk with a local model (`all-MiniLM-L6-v2` via sentence-transformers,
+   normalized vectors).
+5. **Upserts** chunk text, embeddings and metadata into a persistent Chroma collection at
+   `data/chroma`. Deterministic IDs (`<file>-<n>`) make reruns idempotent.
+
+**Result.** apple_2026: 25 chunks, microsoft_2026: 37 chunks, 62 items in the collection.
+Rerunning does not add duplicates (verified: count stayed at ___).
+
+**Key ideas**
+- A chunk is a slice of a document, made by my own code, not by the embedding model.
+  Embeddings of small chunks match specific passages. One embedding of a whole filing would be a
+  blurry average.
+- Overlap protects sentences at chunk boundaries.
+- Metadata enables filtered search (for example only one company), which helps with things
+  embeddings handle poorly, such as company names and years.
+- `upsert` with stable IDs makes indexing safe to rerun.
+
+## Day 5: Querying the index (`scripts/day05_query.py`)
+
+**Goal.** Retrieve the filing passages most relevant to a question from the Chroma collection,
+with and without a metadata filter.
+
+**What the script does**
+1. Loads the same embedding model used for indexing (`all-MiniLM-L6-v2`) and opens the persistent
+   Chroma collection at `data/chroma`.
+2. `search(question, company=None, n=5)`: embeds the question (normalized), calls
+   `collection.query(query_embeddings=..., n_results=n)`, and prints each hit's distance,
+   company, year, section and the first 160 characters of the chunk.
+3. Runs five questions across all companies (risks, revenue change, competition,
+   legal/regulatory issues, cash).
+4. Repeats the risks question with `where={"company": "apple"}` and `"microsoft"` to show how a
+   metadata filter changes the results.
+
+**Key ideas**
+- Retrieval compares the question's embedding with stored chunk embeddings. No LLM writes anything here.
+- `dist` is a distance: smaller means closer. With normalized vectors it ranks the same as cosine similarity.
+- The question must be embedded with the same model that embedded the chunks.
+- A `where` filter restricts the search to chunks with matching metadata, which fixes cases where
+  embeddings cannot tell companies or years apart.
+- Search always returns its nearest chunks, even when none answers the question. It cannot say
+  "not found" on its own, so the LLM step still needs a "not stated" rule and the quote verifier.
+
+**What I observed** (fill in after running)
+- Questions that worked well: ___
+- Questions that returned weak or wrong top results: ___ (likely numbers and tables, such as revenue and cash)
+- Effect of the company filter: ___
+- Share of chunks labelled "unknown" section: ___
+
+**Next steps / improvements**
+- Try different `CHUNK_SIZE` values and compare retrieval quality.
+- Build a small hand-labelled set of questions with known answer chunks, to measure retrieval
+  instead of judging by eye. This seeds the evaluation framework.
+- Pass the retrieved chunks to Claude with the Day 3 prompt and verify its quotes (RAG).
+
+**Interview angle.** Retrieval versus generation, why the same embedding model is used for both
+sides, what metadata filtering buys, and why vector search alone cannot prove an answer is absent.
+
+At the end of phase1:
+
+Confirm you can explain tokens and context windows, stateless API calls with history, structured output plus quote verification, similarity search and its failures, and persisting and filtering in Chroma.
